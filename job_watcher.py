@@ -14,6 +14,7 @@ import argparse
 import csv
 import html
 import json
+import random
 import os
 import re
 import sys
@@ -357,12 +358,16 @@ COMPANY_NAMES = {}     # "workday:td.wd3.myworkdayjobs.com/TD_Bank_Careers" -> "
 COMPANY_NAMES_FILE = Path(__file__).resolve().parent / "company_names.json"
 
 
-def configure(cfg):
+def configure(cfg, career=False):
+    """career=True for the hourly career sites check (Workday and Phenom): fewer pages per
+    search and patient pacing, to stay under Workday's limits."""
     global SEARCH_TERMS, MAX_PAGES, TITLE_OK, COMPANY_NAMES
     SEARCH_TERMS = cfg.get("career_site_search_terms", SEARCH_TERMS)
     MAX_PAGES = cfg.get("career_site_max_pages", MAX_PAGES)
+    if career:
+        MAX_PAGES = cfg.get("career_sites_max_pages", 3)
     TITLE_OK = TitleFilter(cfg).ok
-    _wd_blocked.clear()
+    configure_workday(cfg, patient=career)
     if COMPANY_NAMES_FILE.exists():
         COMPANY_NAMES = json.loads(COMPANY_NAMES_FILE.read_text())
 
@@ -457,44 +462,102 @@ def fetch_phenom_description(spec, job_id):
 _workday_details = {}  # (spec, externalPath) -> jobPostingInfo, reused for descriptions
 
 # All Workday sites share Workday's servers, which answer "429 Too Many Requests" when
-# hit too fast. So Workday requests are paced: a few at a time, a short gap between
-# them, and a few retries (honouring Retry-After) when Workday asks to slow down.
-WORKDAY_CONCURRENCY = 2
-WORKDAY_MIN_GAP = 0.6     # seconds between Workday requests
+# hit too fast. So Workday requests are paced, and set up by configure_workday():
+#   career sites check (hourly, --career-sites): 1 at a time, 1.5s+ apart; on a refusal
+#       wait 30s/60s/120s and slow down further, giving up only after several refusals in
+#       a row. Each run also stops starting new sites after a time limit, so it can
+#       finish and save before the next scheduled run.
+#   anything else (e.g. the finder): 2 at a time, 0.6s apart; after a few refusals, give
+#       up for the run.
 WORKDAY_RETRIES = 3
-_wd_slots = threading.Semaphore(WORKDAY_CONCURRENCY)
+WD = {"gap": 0.6, "base_gap": 0.6, "patient": False, "deadline": None, "resume_at": 0.0,
+      "refusals_in_row": 0, "ok_in_row": 0, "max_refusals": 6}
+_wd_slots = threading.Semaphore(2)
 _wd_clock = threading.Lock()
 _wd_last = [0.0]
+_wd_state = threading.Lock()  # guards the counters above
 
 
 class WorkdayBlocked(Exception):
     """Workday kept answering 429: stop asking it for the rest of this run."""
 
 
+class WorkdayOutOfTime(Exception):
+    """This run's time for Workday is used up: the rest wait for a later run."""
+
+
 _wd_blocked = threading.Event()
+
+
+def configure_workday(cfg, patient):
+    global _wd_slots
+    _wd_blocked.clear()
+    common = dict(resume_at=0.0, refusals_in_row=0, ok_in_row=0)
+    if patient:
+        _wd_slots = threading.Semaphore(max(1, int(cfg.get("career_sites_concurrency", 1))))
+        budget = float(cfg.get("career_sites_time_budget_minutes", 40))
+        gap = float(cfg.get("career_sites_gap_seconds", 1.5))
+        WD.update(gap=gap, base_gap=gap, patient=True,
+                  deadline=time.monotonic() + budget * 60, **common)
+    else:
+        _wd_slots = threading.Semaphore(2)
+        WD.update(gap=0.6, base_gap=0.6, patient=False, deadline=None, **common)
+
+
+def _wd_wait_turn():
+    """Wait until this request may go: a minimum gap between any two Workday requests,
+    and (on your PC) no requests at all while backing off after a refusal."""
+    with _wd_clock:
+        now = time.monotonic()
+        wait = max(WD["gap"] - (now - _wd_last[0]), WD["resume_at"] - now, 0)
+        if WD["deadline"] and now + wait > WD["deadline"]:
+            raise WorkdayOutOfTime()
+        if wait > 0:
+            time.sleep(wait)
+        _wd_last[0] = time.monotonic()
 
 
 def workday_request(fn, *args):
     for attempt in range(WORKDAY_RETRIES + 1):
         if _wd_blocked.is_set():
             raise WorkdayBlocked()
+        delay = 0
         with _wd_slots:
-            with _wd_clock:  # keep a minimum gap between any two Workday requests
-                wait = WORKDAY_MIN_GAP - (time.monotonic() - _wd_last[0])
-                if wait > 0:
-                    time.sleep(wait)
-                _wd_last[0] = time.monotonic()
+            _wd_wait_turn()
             try:
-                return fn(*args)
+                result = fn(*args)
+                with _wd_state:
+                    WD["refusals_in_row"] = 0
+                    WD["ok_in_row"] += 1
+                    if WD["patient"] and WD["ok_in_row"] >= 20 and WD["gap"] > WD["base_gap"]:
+                        WD["gap"] = max(WD["base_gap"], WD["gap"] / 1.5)  # speed back up slowly
+                        WD["ok_in_row"] = 0
+                return result
             except urllib.error.HTTPError as e:
                 if e.code not in (429, 503):
                     raise
-                if attempt == WORKDAY_RETRIES:
-                    _wd_blocked.set()  # Workday is refusing us: skip the remaining sites
-                    raise WorkdayBlocked() from e
                 retry_after = (e.headers.get("Retry-After") if e.headers else None) or ""
-                delay = min(float(retry_after), 60) if retry_after.isdigit() else 5 * 2 ** attempt
-        time.sleep(delay)  # back off without holding a slot
+                if WD["patient"]:
+                    with _wd_state:
+                        WD["refusals_in_row"] += 1
+                        WD["ok_in_row"] = 0
+                        n = WD["refusals_in_row"]
+                        if n >= WD["max_refusals"]:
+                            _wd_blocked.set()
+                            raise WorkdayBlocked() from e
+                        WD["gap"] = min(WD["gap"] * 2, 8.0)  # slow down
+                        backoff = min(float(retry_after), 300) if retry_after.isdigit() else min(30 * 2 ** (n - 1), 120)
+                        # pause ALL Workday requests, not just this one
+                        WD["resume_at"] = max(WD["resume_at"], time.monotonic() + backoff)
+                    if attempt == WORKDAY_RETRIES:
+                        raise  # this site is skipped for now; others continue
+                else:
+                    if attempt == WORKDAY_RETRIES:
+                        _wd_blocked.set()  # Workday is refusing us: skip the remaining sites
+                        raise WorkdayBlocked() from e
+                    delay = min(float(retry_after), 60) if retry_after.isdigit() else 5 * 2 ** attempt
+        if delay:
+            time.sleep(delay)  # back off without holding a slot
 
 
 def post_json(url, body, timeout=25):
@@ -919,6 +982,7 @@ def load_json(path, default):
 
 
 WORKDAY_BLOCKED = "Workday is refusing requests right now"
+WORKDAY_OUT_OF_TIME = "left for a later run (time limit)"
 
 
 def fetch_one(source, slug):
@@ -932,6 +996,8 @@ def fetch_one(source, slug):
             return source, slug, jobs, None
         except WorkdayBlocked:
             return source, slug, None, WORKDAY_BLOCKED
+        except WorkdayOutOfTime:
+            return source, slug, None, WORKDAY_OUT_OF_TIME
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 return source, slug, None, "rate limited (HTTP 429), will try again next run"
@@ -997,10 +1063,16 @@ ON_GITHUB = os.environ.get("GITHUB_ACTIONS") == "true"
 SYNC_FILES = ("config.json", "companies.json", "company_names.json")
 
 
-def workday_runs_here(cfg):
-    """With "workday_runs_on": "local", Workday is checked from your own computer
-    (Workday refuses requests from GitHub's servers), so GitHub runs skip it."""
-    return not (ON_GITHUB and cfg.get("workday_runs_on") == "local")
+# Big company career sites. They're checked by a separate, slower hourly run
+# (job_watcher.py --career-sites) so the 15-minute check never hits their rate limits.
+CAREER_PLATFORMS = {"workday", "phenom"}
+
+
+def career_sites_place(cfg):
+    """Where the hourly career sites check runs: "github" (default) or "local" (your PC).
+    Run it in only one place, or the same jobs will alert twice."""
+    place = str(cfg.get("career_sites_run_on", "github")).lower()
+    return "local" if place == "local" else "github"
 
 
 def ntfy_topic():
@@ -1034,18 +1106,25 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true",
                     help="print matches only; no notifications, no state saved")
+    ap.add_argument("--career-sites", action="store_true",
+                    help="the hourly check of Workday and Phenom career sites (only those)")
     ap.add_argument("--local-workday", action="store_true",
-                    help="run on your own computer: check only Workday, with its own files")
+                    help="the career sites check on your own computer, with its own files")
     ap.add_argument("--only", help="comma-separated platforms to check, e.g. workday")
     ap.add_argument("--state", help="seen-jobs file (default seen.json)")
     ap.add_argument("--found-log", help="alert log file (default jobs_found.csv)")
     ap.add_argument("--output", help="append this run's log to a file instead of the screen")
+    ap.add_argument("--ignore-pause", action="store_true",
+                    help="try Workday even if it's paused after refusing requests (manual runs)")
     args = ap.parse_args()
-    if args.local_workday:
-        args.only = args.only or "workday"
+    if args.local_workday:  # the Windows scheduled task
+        args.career_sites = True
         args.state = args.state or "workday_seen.json"
         args.found_log = args.found_log or "workday_jobs_found.csv"
         args.output = args.output or "workday_log.txt"
+    elif args.career_sites:
+        args.state = args.state or "career_sites_seen.json"
+        args.found_log = args.found_log or "career_sites_jobs_found.csv"
     if args.state:
         SEEN_FILE = ROOT / args.state
     if args.found_log:
@@ -1069,7 +1148,27 @@ def main():
             sys.stdout, sys.stderr = old_out, old_err
 
 
+def use_system_certificates():
+    """On your own computer, check HTTPS certificates the way your browser does.
+    Python on Windows otherwise does its own check, which can wrongly fail with
+    'certificate has expired' (outdated certificates stored on the PC, or antivirus
+    that scans secure connections). Needs the 'truststore' package, which
+    windows\\setup_workday.bat installs. Returns True if it's in use."""
+    if ON_GITHUB:
+        return False
+    try:
+        import truststore
+        truststore.inject_into_ssl()
+        return True
+    except Exception:
+        return False
+
+
+CERT_ERROR = "CERTIFICATE_VERIFY_FAILED"
+
+
 def run(args):
+    native_certs = use_system_certificates()
     if args.local_workday:
         sync_from_github()
     cfg = load_json(CONFIG_FILE, None)
@@ -1077,57 +1176,80 @@ def run(args):
     if cfg is None or companies is None:
         sys.exit("config.json and companies.json are required.")
 
-    configure(cfg)
+    career = args.career_sites
+    if career:
+        place = career_sites_place(cfg)
+        here = "github" if ON_GITHUB else "local"
+        if place != here:
+            where = "on GitHub" if place == "github" else "on your computer"
+            print(f"Career sites check skipped at {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC: "
+                  f"config.json says it runs {where} (career_sites_run_on: \"{place}\").")
+            if here == "local":
+                print("  To stop this Windows task, run windows\\remove_workday_task.bat.")
+            return
+
+    configure(cfg, career=career)
     titles, places, skills = TitleFilter(cfg), LocationFilter(cfg), SkillMatcher(cfg)
     max_age_min = cfg.get("max_age_minutes", 60)
     seen = load_json(SEEN_FILE, {})  # {"greenhouse:stripe": {"job_id": "first_seen_iso"}}
     now = datetime.now(timezone.utc)
 
+    # The 15-minute check reads every platform except the big career sites (Workday,
+    # Phenom); the hourly career sites check reads only those.
     tasks = [(src, slug) for src, slugs in companies.items() if src in FETCHERS for slug in slugs]
+    tasks = [t for t in tasks if (t[0] in CAREER_PLATFORMS) == career]
     if args.only:
         only = {p.strip() for p in args.only.split(",")}
         tasks = [t for t in tasks if t[0] in only]
-    workday_elsewhere = not workday_runs_here(cfg) and any(t[0] == "workday" for t in tasks)
-    if workday_elsewhere:
-        tasks = [t for t in tasks if t[0] != "workday"]
 
-    # Workday sites take turns: each run checks 1/N of them (N = workday_check_every_n_runs,
-    # or workday_local_check_every_n_runs on your computer), so each is checked every N runs.
-    # Skipped ones keep their saved state.
+    # Career sites take turns: each hourly run checks 1/N of them (N = career_sites_rotation),
+    # so each is checked every N runs. Skipped ones keep their saved state.
     meta = seen.setdefault("_meta", {})
     run_no = meta.get("run", 0)
     meta["run"] = run_no + 1
-    every_key = "workday_check_every_n_runs" if ON_GITHUB else "workday_local_check_every_n_runs"
-    every = max(1, int(cfg.get(every_key, cfg.get("workday_check_every_n_runs", 4))))
-    rotating = [t for t in tasks if t[0] == "workday"]
+    every = max(1, int(cfg.get("career_sites_rotation", 2)))
+    rotating = tasks if career else []
     resting = {t for t in rotating if zlib.crc32(f"{t[0]}:{t[1]}".encode()) % every != run_no % every}
-    # After Workday refuses us, leave it alone for a while (2h, then 4h, 8h... up to 24h)
+    # After Workday refuses us, leave career sites alone for a while (1h, 2h, 4h, up to 8h)
     pause_until = meta.get("workday_paused_until")
-    workday_paused = bool(pause_until and now < datetime.fromisoformat(pause_until))
+    workday_paused = bool(career and pause_until and now < datetime.fromisoformat(pause_until))
+    if workday_paused and args.ignore_pause:
+        print(f"  (Career sites were paused until {pause_until[:16].replace('T', ' ')} UTC; trying anyway)")
+        workday_paused = False
     if workday_paused:
         resting = set(rotating)
     tasks = [t for t in tasks if t not in resting]
+    # Shuffle the career sites so a run that hits its time limit skips different ones
+    if career:
+        random.shuffle(tasks)
 
     with ThreadPoolExecutor(max_workers=16) as pool:
         results = list(pool.map(lambda t: fetch_one(*t), tasks))
 
     candidates, failures, workday_refused, workday_ok = [], [], 0, 0
+    workday_blocked, workday_later = False, 0
     for source, slug, jobs, err in results:
         key = f"{source}:{slug}"
-        if source == "workday":
+        if source in CAREER_PLATFORMS:
             if err == WORKDAY_BLOCKED or (err or "").startswith("rate limited"):
                 workday_refused += 1
+                workday_blocked = workday_blocked or err == WORKDAY_BLOCKED
+            elif err == WORKDAY_OUT_OF_TIME:
+                workday_later += 1
             elif not err:
                 workday_ok += 1
         if err:
-            if err != WORKDAY_BLOCKED and not (source == "workday" and err.startswith("rate limited")):
+            if err not in (WORKDAY_BLOCKED, WORKDAY_OUT_OF_TIME) and not (
+                    source == "workday" and err.startswith("rate limited")):
                 failures.append(f"{key}: {err}")
             continue  # keep its previous seen-state so nothing re-alerts next run
 
-    # Workday pause bookkeeping
-    if workday_refused:
+    # Pause bookkeeping. A few refused sites just wait for a later run; only a run where
+    # Workday kept refusing (blocked) pauses the career sites check.
+    if workday_blocked:
         strikes = meta.get("workday_strikes", 0) + 1
-        hours = min(float(cfg.get("workday_pause_hours", 2)) * 2 ** (strikes - 1), 24)
+        base = float(cfg.get("career_sites_pause_hours", 1))
+        hours = min(base * 2 ** (strikes - 1), 8)
         meta["workday_strikes"] = strikes
         meta["workday_paused_until"] = (now + timedelta(hours=hours)).isoformat(timespec="seconds")
     elif workday_ok:
@@ -1172,17 +1294,30 @@ def run(args):
 
     checked_ok = sum(1 for r in results if not r[3])
     print(f"Checked {checked_ok}/{len(tasks)} boards at {now:%Y-%m-%d %H:%M} UTC")
-    if workday_elsewhere:
-        print("  (Workday companies are checked from your computer, not here)")
+    if not career:
+        print("  (Workday and Phenom career sites are checked by the separate hourly career sites check)")
     if rotating:
         if workday_paused:
-            print(f"  (Workday: paused until {pause_until[:16].replace('T', ' ')} UTC after it refused requests)")
+            print(f"  (Career sites: paused until {pause_until[:16].replace('T', ' ')} UTC after Workday refused requests)")
         else:
-            print(f"  (Workday: {workday_ok} of {len(rotating) - len(resting)} scheduled sites read this run; "
+            print(f"  (Career sites: {workday_ok} of {len(rotating) - len(resting)} scheduled sites read this run; "
                   f"each site is scheduled every {every} runs)")
-        if workday_refused:
+        if workday_later:
+            print(f"  ({workday_later} career sites left for the next runs: this run's time limit was reached)")
+        if workday_blocked:
             print(f"  ! Workday refused requests (HTTP 429) and {workday_refused} sites were skipped. "
-                  f"Pausing Workday until {meta['workday_paused_until'][:16].replace('T', ' ')} UTC.")
+                  f"Pausing the career sites check until {meta['workday_paused_until'][:16].replace('T', ' ')} UTC.")
+        elif workday_refused:
+            print(f"  ({workday_refused} career sites asked to slow down and were left for a later run)")
+    cert_failures = [f for f in failures if CERT_ERROR in f]
+    if len(cert_failures) >= 3:  # one clear line instead of a long list
+        failures = [f for f in failures if CERT_ERROR not in f]
+        hint = ("this computer's certificate check is out of date. Run windows\\setup_workday.bat "
+                "again to install the fix" if not native_certs else
+                "check that your computer's date and time are right, and whether antivirus "
+                "software is scanning secure (HTTPS) connections")
+        print(f"  ! {len(cert_failures)} sites failed a security certificate check: {hint}. "
+              f"(First one: {cert_failures[0].split(': <')[0]})")
     for f in failures:
         print(f"  ! {f}")
     print(f"{len(matches)} new matching job(s)")

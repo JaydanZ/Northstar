@@ -1,0 +1,42 @@
+name: Career sites
+
+# Hourly check of the big company career sites (Workday and Phenom), kept separate from
+# the 15-minute job watcher so Workday's rate limits never slow that one down.
+# Runs only when config.json has "career_sites_run_on": "github".
+on:
+  schedule:
+    - cron: "41 * * * *" # hourly; GitHub may start scheduled runs late
+  workflow_dispatch: # "Run workflow" button, and for cron-job.org
+
+permissions:
+  contents: write # lets the job save its state back to the repo
+
+concurrency:
+  group: career-sites # its own group, so it never holds up the 15-minute watcher
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check career sites
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 job_watcher.py --career-sites
+
+      - name: Save state
+        run: |
+          git config user.name "job-watcher"
+          git config user.email "job-watcher@users.noreply.github.com"
+          for f in career_sites_seen.json career_sites_jobs_found.csv; do [ -f "$f" ] && git add "$f"; done
+          if ! git diff --cached --quiet; then
+            git commit -m "Update career sites state"
+            # The 15-minute watcher also saves to the repo; retry if both save at once
+            for i in 1 2 3 4 5; do
+              git pull --rebase --quiet && git push && break
+              sleep $((i * 5))
+            done
+          fi

@@ -34,10 +34,13 @@
 
   "career_site_search_terms": ["developer", "engineer"],
   "career_site_max_pages": 5,
-  "workday_runs_on": "local",
-  "workday_local_check_every_n_runs": 2,
-  "workday_check_every_n_runs": 8,
-  "workday_pause_hours": 2,
+  "career_sites_run_on": "github",
+  "career_sites_rotation": 2,
+  "career_sites_max_pages": 3,
+  "career_sites_concurrency": 1,
+  "career_sites_gap_seconds": 1.5,
+  "career_sites_time_budget_minutes": 40,
+  "career_sites_pause_hours": 1,
 
   "resume_match": {
     "min_skills_matched": 2,

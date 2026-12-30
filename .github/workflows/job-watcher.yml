@@ -33,6 +33,9 @@ jobs:
           for f in seen.json jobs_found.csv; do [ -f "$f" ] && git add "$f"; done
           if ! git diff --cached --quiet; then
             git commit -m "Update job watcher state"
-            git pull --rebase --quiet
-            git push
+            # The hourly career sites check also saves to the repo; retry if both save at once
+            for i in 1 2 3 4 5; do
+              git pull --rebase --quiet && git push && break
+              sleep $((i * 5))
+            done
           fi

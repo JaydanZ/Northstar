@@ -49,10 +49,10 @@ def main():
     today = now.date()
 
     tasks = [(src, slug) for src, slugs in companies.items() if src in jw.FETCHERS for slug in slugs]
-    workday_skipped = 0
-    if not jw.workday_runs_here(cfg):  # Workday refuses GitHub; it's checked from your computer
-        workday_skipped = sum(1 for t in tasks if t[0] == "workday")
-        tasks = [t for t in tasks if t[0] != "workday"]
+    # Workday and Phenom career sites are left out: reading all of them at once would hit
+    # Workday's rate limits. The hourly career sites check alerts on their new jobs.
+    workday_skipped = sum(1 for t in tasks if t[0] in jw.CAREER_PLATFORMS)
+    tasks = [t for t in tasks if t[0] not in jw.CAREER_PLATFORMS]
     with ThreadPoolExecutor(max_workers=16) as pool:
         results = list(pool.map(lambda t: jw.fetch_one(*t), tasks))
     failures = [f"{s}:{g}: {e}" for s, g, _, e in results if e]
@@ -131,8 +131,8 @@ def main():
         "reposted jobs can look newer than they are."
         + (f" {hidden_old} postings older than {max_days} days were hidden "
            "(change `max_posting_age_days` in config.json)." if hidden_old else "")
-        + (f" The {workday_skipped} Workday companies aren't included: they're checked from "
-           "your computer." if workday_skipped else ""), "",
+        + (f" The {workday_skipped} Workday and Phenom companies aren't included: the hourly "
+           "career sites check alerts on their new jobs." if workday_skipped else ""), "",
         "## Good fits", "",
         "| Posted | Company | Role | Location | Your skills it mentions | Yrs asked |",
         "|---|---|---|---|---|---|",

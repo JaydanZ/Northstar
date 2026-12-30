@@ -116,15 +116,15 @@ def main():
 
     tasks = [t for t in read_candidates() if (t[1], t[2].lower()) not in already]
     unchecked = []  # Workday sites added without checking (see below)
-    if not jw.workday_runs_here(cfg):
-        # Workday refuses GitHub's servers, so it can't be checked from here. Sites marked
-        # with ! come from real job links, so add those as-is; your computer checks them.
-        for label, platform, slug in dict.fromkeys(t for t in tasks if t[1] == "workday"):
-            if label.endswith("!"):
-                unchecked.append({"label": label, "platform": platform, "slug": slug,
-                                  "board_name": label.rstrip("!").strip(), "total": "?",
-                                  "local": "?", "dev": "?", "dev_titles": []})
-        tasks = [t for t in tasks if t[1] != "workday"]
+    # The finder never contacts Workday: checking ~200 sites at once would hit its rate
+    # limits. Sites marked with ! come from real job links, so add those as-is; the hourly
+    # career sites check reads them.
+    for label, platform, slug in dict.fromkeys(t for t in tasks if t[1] == "workday"):
+        if label.endswith("!"):
+            unchecked.append({"label": label, "platform": platform, "slug": slug,
+                              "board_name": label.rstrip("!").strip(), "total": "?",
+                              "local": "?", "dev": "?", "dev_titles": []})
+    tasks = [t for t in tasks if t[1] != "workday"]
     tasks = list(dict.fromkeys(tasks))
     print(f"Trying {len(tasks)} name/platform combinations...")
     with ThreadPoolExecutor(max_workers=24) as pool:

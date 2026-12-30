@@ -13,9 +13,9 @@ if not defined PY (
   exit /b 1
 )
 echo Checking Workday companies. This can take a few minutes...
-"%PY%" job_watcher.py --local-workday
+"%PY%" job_watcher.py --local-workday --ignore-pause
 echo.
 echo ---- Last part of workday_log.txt ----
-powershell -NoProfile -Command "Get-Content -Path 'workday_log.txt' -Tail 30"
+powershell -NoProfile -Command "Get-Content -Path 'workday_log.txt' -Tail 12"
 echo.
 pause
