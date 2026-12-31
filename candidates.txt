@@ -953,11 +953,9 @@ ashby:tempo-io!  # Tempo
 greenhouse:tenstorrentuniversity!  # Tenstorrent
 greenhouse:thebrattlegroup!  # The Brattle Group
 greenhouse:thetradedesk!  # The Trade Desk
-greenhouse:thoughtworksreferral!  # Thoughtworks
 ashby:thumbtack!  # Thumbtack
 ashby:tonal!  # Tonal
 greenhouse:torcrobotics!  # Torc Robotics
-greenhouse:tribalscale!  # TribalScale
 smartrecruiters:UniversityHealthNetwork!  # University Health Network
 greenhouse:uplifter!  # Uplifter
 workable:validus-risk-management!  # Validus Risk Management
@@ -972,7 +970,6 @@ smartrecruiters:Wabtec!  # Wabtec
 lever:weloglobal!  # Welo Global
 smartrecruiters:WorldwideTechServices!  # Worldwide TechServices
 greenhouse:wppmedia!  # WPP Media
-greenhouse:xai!  # xAI
 ashby:yotta!  # Yotta Labs
 ashby:zip!  # Zip
 
@@ -1118,7 +1115,6 @@ smartrecruiters:AntonPaar1  # Anton Paar
 greenhouse:antora  # Antora Energy
 ashby:cursor  # Anysphere
 greenhouse:apcon  # APCON
-greenhouse:aperaaiinc  # Apera AI
 greenhouse:aperiatechnologies  # Aperia Technologies
 ashby:apex-technology-inc  # Apex
 ashby:apiphany  # Apiphany
@@ -1834,7 +1830,6 @@ ashby:h3x-technologies  # H3X Technologies
 ashby:hadrian-automation  # Hadrian
 greenhouse:haizelabs  # Haize Labs
 ashby:handshake  # Handshake
-greenhouse:hankooktireamericacorp  # Hankook Tire America 
 ashby:happyrobot.ai  # Happyrobot
 greenhouse:harbingermotors  # Harbinger Motors
 smartrecruiters:HardinDesign  # Hardin Design
@@ -4193,7 +4188,6 @@ bamboohr:kraunelectric!  # Kraun Electric
 bamboohr:naryant!  # Naryant
 bamboohr:opensourceintegrators!  # Open Source Integrators
 greenhouse:7shifts!  # 7shifts
-greenhouse:abnormalsecurity!  # Abnormal Security
 greenhouse:affirm!  # Affirm
 greenhouse:afresh!  # Afresh
 greenhouse:alteradigitalhealth!  # Altera Digital Health
@@ -4204,8 +4198,6 @@ greenhouse:carta!  # Carta
 greenhouse:earlytalentcerebras!  # Cerebras (early talent)
 greenhouse:clickhouse!  # ClickHouse
 greenhouse:coinbase!  # Coinbase
-greenhouse:coursera!  # Coursera
-greenhouse:cribl!  # Cribl
 greenhouse:cybrid!  # Cybrid
 greenhouse:d2l!  # D2L
 greenhouse:databricks!  # DataBricks
@@ -4242,7 +4234,6 @@ greenhouse:reddit!  # Reddit
 greenhouse:ripple!  # Ripple
 greenhouse:robinhood!  # Robinhood
 greenhouse:rockstargames!  # Rockstar Games
-greenhouse:safariai!  # Safari AI
 greenhouse:samsara!  # Samsara
 greenhouse:conductor-by-sensei-labs!  # Sensei Labs (Conductor)
 greenhouse:sentry!  # Sentry
@@ -4561,3 +4552,12 @@ Stridely Solutions
 Hardwood Giant
 Rootly @ rootly.com
 Lumenalta @ lumenalta.com
+
+# --- Boards that moved (old ones answered 404, Dec 2026). xAI's jobs moved to SpaceX (US only),
+# --- Mednow, Applied Systems (now iCIMS), Hankook, Apera AI and Safari AI were dropped
+ashby:cribl!  # Cribl
+greenhouse:sourcingcour!  # Coursera
+ashby:abnormal  # Abnormal AI
+ashby:abnormalai  # Abnormal AI
+ashby:abnormal-ai  # Abnormal AI
+TribalScale @ tribalscale.com
