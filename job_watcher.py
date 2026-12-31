@@ -365,7 +365,7 @@ def configure(cfg, career=False):
     SEARCH_TERMS = cfg.get("career_site_search_terms", SEARCH_TERMS)
     MAX_PAGES = cfg.get("career_site_max_pages", MAX_PAGES)
     if career:
-        MAX_PAGES = cfg.get("career_sites_max_pages", 3)
+        MAX_PAGES = cfg.get("career_sites_max_pages", 2)
     TITLE_OK = TitleFilter(cfg).ok
     configure_workday(cfg, patient=career)
     if COMPANY_NAMES_FILE.exists():
@@ -471,7 +471,8 @@ _workday_details = {}  # (spec, externalPath) -> jobPostingInfo, reused for desc
 #       up for the run.
 WORKDAY_RETRIES = 3
 WD = {"gap": 0.6, "base_gap": 0.6, "patient": False, "deadline": None, "resume_at": 0.0,
-      "refusals_in_row": 0, "ok_in_row": 0, "max_refusals": 6}
+      "refusals_in_row": 0, "ok_in_row": 0, "max_refusals": 6,
+      "gap_max": 8.0, "backoff": 30.0, "backoff_max": 120.0}
 _wd_slots = threading.Semaphore(2)
 _wd_clock = threading.Lock()
 _wd_last = [0.0]
@@ -496,12 +497,18 @@ def configure_workday(cfg, patient):
     if patient:
         _wd_slots = threading.Semaphore(max(1, int(cfg.get("career_sites_concurrency", 1))))
         budget = float(cfg.get("career_sites_time_budget_minutes", 40))
-        gap = float(cfg.get("career_sites_gap_seconds", 1.5))
+        # A steady pace from the start (rather than speeding up until Workday refuses),
+        # and short waits after a refusal, so the run's time goes to reading sites.
+        gap = float(cfg.get("career_sites_gap_seconds", 4))
         WD.update(gap=gap, base_gap=gap, patient=True,
+                  gap_max=max(gap, float(cfg.get("career_sites_gap_max_seconds", 10))),
+                  backoff=float(cfg.get("career_sites_backoff_seconds", 15)),
+                  backoff_max=float(cfg.get("career_sites_backoff_max_seconds", 60)),
                   deadline=time.monotonic() + budget * 60, **common)
     else:
         _wd_slots = threading.Semaphore(2)
-        WD.update(gap=0.6, base_gap=0.6, patient=False, deadline=None, **common)
+        WD.update(gap=0.6, base_gap=0.6, gap_max=8.0, backoff=30.0, backoff_max=120.0,
+                  patient=False, deadline=None, **common)
 
 
 def _wd_wait_turn():
@@ -545,8 +552,9 @@ def workday_request(fn, *args):
                         if n >= WD["max_refusals"]:
                             _wd_blocked.set()
                             raise WorkdayBlocked() from e
-                        WD["gap"] = min(WD["gap"] * 2, 8.0)  # slow down
-                        backoff = min(float(retry_after), 300) if retry_after.isdigit() else min(30 * 2 ** (n - 1), 120)
+                        WD["gap"] = min(WD["gap"] * 1.5, WD["gap_max"])  # slow down a little
+                        backoff = (min(float(retry_after), 300) if retry_after.isdigit()
+                                   else min(WD["backoff"] * 2 ** (n - 1), WD["backoff_max"]))
                         # pause ALL Workday requests, not just this one
                         WD["resume_at"] = max(WD["resume_at"], time.monotonic() + backoff)
                     if attempt == WORKDAY_RETRIES:
