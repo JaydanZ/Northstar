@@ -4460,3 +4460,104 @@ Wonderbrands
 WSP in Canada
 Xperteez Technology
 YuJa
+
+# --- Employers found on Indeed, Glassdoor, ZipRecruiter, Built In, Communitech, Invest Ottawa,
+# --- U of T / MaRS startup boards and Hacker News 'Who is hiring' (Dec 2026 search). ! = job board seen in a posting link
+greenhouse:levitate!  # Levitate
+lever:applydigital!  # Apply Digital
+rippling:mybeacon!  # My Beacon
+workable:sapsol-technologies-inc-7!  # Sapsol Technologies
+workable:sumble-inc!  # Sumble
+bamboohr:makeship!  # Makeship
+QMC Metering Solutions @ qmcmetering.com
+Limina @ getlimina.ai
+Cority @ cority.com
+MacGillivray Injury and Insurance Law @ macgillivray.com
+Toro Steel Buildings
+Diona Technologies @ diona.com
+First National Financial @ firstnational.ca
+Navitas Vehicle Systems
+Netsweeper @ netsweeper.com
+Kingland @ kingland.com
+Redwolf Security @ redwolfsecurity.com
+Fivewalls @ fivewalls.com
+airfairness @ airfairness.com
+Carekw
+Cloud DX @ clouddx.com
+Equator @ equator.com
+Tactable @ tactable.io
+Operatic Agency @ operatic.ca
+Edge Factor @ edgefactor.com
+One River Software
+Inbox Monster @ inboxmonster.com
+FirstOntario Credit Union @ firstontario.com
+InCube Mobility Solutions
+KingswaySoft @ kingswaysoft.com
+QA Consultants @ qaconsultants.com
+Agile Records
+Craft and Crew @ craftandcrew.ca
+Sander Geophysics @ sgl.com
+LogiSense @ logisense.com
+Mopify @ mopify.com
+Fintros @ fintros.com
+Acro Commerce @ acromedia.com
+Environics Analytics @ environicsanalytics.com
+HelpWear @ helpwear.com
+PheedLoop @ pheedloop.com
+Dilinx
+Schema App @ schemaapp.com
+RWDI @ rwdi.com
+Royal Distributing @ royaldistributing.com
+Angstrom Engineering @ angstromengineering.com
+LUMINOR Environmental @ luminorenv.com
+Spire @ spire.com
+Swap Robotics @ swaprobotics.com
+Mobility Global
+Proax Technologies @ proax.ca
+STEP Software @ stepsoftware.com
+MarshallZehr Group @ marshallzehr.com
+Prospect @ prospect.cloud
+evolutionQ @ evolutionq.com
+DistillerSR @ distillersr.com
+Giatec @ giatecscientific.com
+JSI Telecom @ jsitelecom.com
+NuEnergy @ nuenergy.ai
+Nuvyyo @ nuvyyo.com
+Larus Technologies @ larus.com
+N-able @ n-able.com
+Owl Practice @ owlpractice.ca
+Bespoke Metrics @ bespokemetrics.com
+LOGO.com @ logo.com
+Helm Operations @ helmoperations.com
+Creditbook
+Pala Interactive @ palainteractive.com
+Sequoia Software
+Yangaroo @ yangaroo.com
+Kablamo @ kablamo.com.au
+FrontLobby @ frontlobby.com
+Brickeye @ brickeye.com
+BuildOps @ buildops.com
+KORT Payments @ kortpayments.com
+Scribendi @ scribendi.com
+Lucova @ lucova.com
+Chexy @ chexy.co
+Unlayer @ unlayer.com
+Colab Software @ colabsoftware.com
+dbt Labs @ getdbt.com
+Atomicwork @ atomicwork.com
+Recital @ recitalapp.com
+Join @ join.build
+Cambridge Cognition @ cambridgecognition.com
+Branch3D @ branch3d.com
+Relevant Healthcare @ relevant.healthcare
+Rinse @ rinse.com
+Source Network @ source.network
+Civtiq @ civtiq.com
+WeVend @ wevend.ca
+Spicers Canada
+Medyx
+Ontario Teachers Insurance Plan @ otip.com
+Stridely Solutions
+Hardwood Giant
+Rootly @ rootly.com
+Lumenalta @ lumenalta.com
